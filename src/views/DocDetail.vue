@@ -12,6 +12,7 @@ import {
 } from '@element-plus/icons-vue';
 import { api } from '../api';
 import CategoryTag from '../components/CategoryTag.vue';
+import FileViewer from '../components/FileViewer.vue';
 import { isLoggedIn } from '../utils/auth';
 import { formatDate, formatViews } from '../utils/format';
 
@@ -29,18 +30,10 @@ const fileExt = computed(() => {
   const match = /\.([a-zA-Z0-9]+)(?:\?|$)/.exec(name);
   return match ? match[1].toLowerCase() : '';
 });
-// PDF 可在线预览；旧数据只有直链时按 PDF 处理
-const canPreview = computed(() => fileExt.value === 'pdf' || (Boolean(doc.value?.file_url) && !doc.value?.file_name));
+// PDF 可内嵌预览；其余格式走 Office 内嵌或仅下载
 const downloadUrl = computed(() =>
   doc.value ? `/api/db?action=download&id=${doc.value.id}` : '#'
 );
-// Word/Excel/PPT 用 Office 在线预览（服务端已公开可访问的下载地址）
-const officePreviewUrl = computed(() =>
-  doc.value
-    ? `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(window.location.origin + downloadUrl.value)}`
-    : '#'
-);
-const showOfficePreview = computed(() => hasFile.value && fileExt.value && fileExt.value !== 'pdf');
 
 async function load() {
   loading.value = true;
@@ -61,10 +54,6 @@ async function load() {
   } finally {
     loading.value = false;
   }
-}
-
-function goPreview() {
-  router.push(`/preview/${doc.value.id}`);
 }
 
 function goEdit() {
@@ -148,35 +137,22 @@ onMounted(load);
       <el-divider class="article-divider" />
 
       <div v-if="doc.content" class="article-content">{{ doc.content }}</div>
-      <el-empty v-else description="暂无正文内容" :image-size="76" />
+
+      <!-- 文件直接内嵌显示，无需跳转 -->
+      <FileViewer v-if="hasFile" :doc="doc" />
+      <el-empty v-else description="该文件未上传附件" :image-size="76" />
 
       <div class="article-actions">
-        <el-button v-if="canPreview" type="primary" @click="goPreview">
-          <el-icon><View /></el-icon>
-          PDF 在线预览
-        </el-button>
-        <el-button v-else type="primary" disabled>暂无 PDF 文件</el-button>
-
         <el-button
           v-if="hasFile"
           tag="a"
           :href="downloadUrl"
           target="_blank"
           rel="noopener"
+          class="download-btn"
         >
           <el-icon><Download /></el-icon>
-          {{ fileExt && fileExt !== 'pdf' ? `下载 ${fileExt.toUpperCase()} 文件` : '下载文件' }}
-        </el-button>
-
-        <el-button
-          v-if="showOfficePreview"
-          tag="a"
-          :href="officePreviewUrl"
-          target="_blank"
-          rel="noopener"
-        >
-          <el-icon><View /></el-icon>
-          Office 在线预览
+          {{ fileExt && fileExt !== 'pdf' ? `下载 ${fileExt.toUpperCase()} 文件` : '下载原件' }}
         </el-button>
 
         <template v-if="loggedIn">
@@ -191,8 +167,8 @@ onMounted(load);
         </template>
       </div>
 
-      <p class="article-note">
-        提示：PDF 在线预览的水印仅叠加在网页画布上，原始文件不会被修改。
+      <p v-if="fileExt === 'pdf'" class="article-note">
+        提示：预览水印仅叠加在网页画布上，原始文件不会被修改。
       </p>
     </article>
   </div>

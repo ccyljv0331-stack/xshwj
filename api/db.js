@@ -478,7 +478,18 @@ async function fbAuth(force = false) {
   } catch {
     throw new HttpError(502, '无法连接到 FileBrowser，请检查 FB_URL 是否可从公网访问');
   }
-  if (!res.ok) throw new HttpError(502, `FileBrowser 登录失败（HTTP ${res.status}），请核对 FB_USER / FB_PASS`);
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new HttpError(
+        502,
+        'FileBrowser 登录地址 404：FB_URL 需要填到 baseURL 一级，例如 https://你的域名/files（不要只填域名，也不要带结尾斜杠）'
+      );
+    }
+    if (res.status === 403) {
+      throw new HttpError(502, 'FileBrowser 拒绝登录（HTTP 403），请确认该账号允许密码登录（未被限制来源 IP）');
+    }
+    throw new HttpError(502, `FileBrowser 登录失败（HTTP ${res.status}），请核对 FB_USER / FB_PASS`);
+  }
 
   const raw = (await res.text()).trim();
   let token = raw;
@@ -498,16 +509,81 @@ async function fbAuth(force = false) {
   return token;
 }
 
+// 已确认存在的目录（同一函数实例内缓存，避免每次上传都多一次 FileBrowser 往返）
+const fbDirReady = new Set();
+
 // FileBrowser 里确保上传目录存在（POST 以 / 结尾即创建目录）
 async function fbEnsureDir(dir, token) {
-  const res = await fetch(`${fbConfig().base}/api/resources${encodePath(dir)}/?override=true`, {
-    method: 'POST',
-    headers: { 'X-Auth': token },
-  });
-  // 目录已存在会返回 409，属正常情况
-  if (!res.ok && res.status !== 409) {
+  if (fbDirReady.has(dir)) return;
+  try {
+    const res = await fetch(`${fbConfig().base}/api/resources${encodePath(dir)}/?override=true`, {
+      method: 'POST',
+      headers: { 'X-Auth': token },
+    });
+    // 目录已存在会返回 409，属正常情况
+    if (res.ok || res.status === 409) {
+      fbDirReady.add(dir);
+      return;
+    }
     throw new HttpError(502, `FileBrowser 创建目录失败（HTTP ${res.status}）`);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(502, '无法连接到 FileBrowser');
   }
+}
+
+// 生成规范化的目标文件名，前端可用同一规则预先算出，便于超时后核对
+function buildFileName(original, hint) {
+  const { base: stem, ext } = splitExt(original);
+  if (hint && typeof hint === 'string') {
+    const clean = hint.trim();
+    if (/^[^\\/:*?"<>]{3,140}\.[a-zA-Z0-9]{1,5}$/.test(clean) && clean.toLowerCase().endsWith(`.${ext}`)) {
+      return clean;
+    }
+  }
+  const safeStem = stem.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60) || 'file';
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return `${stamp}-${safeStem}-${suffix}.${ext}`;
+}
+
+// 核对某个文件在 FileBrowser 里是否已经存在（上传超时后由前端调用）
+async function fbCheckFile(req) {
+  await requireAdmin(req);
+  const url = new URL(req.url);
+  const dir = fbConfig().dir;
+
+  let target = (url.searchParams.get('path') || '').split('?')[0].trim();
+  const name = (url.searchParams.get('name') || '').trim();
+  if (!target && name) target = `${dir}/${name.split('/').pop()}`;
+  if (!target.startsWith(`${dir}/`) || target.includes('..')) {
+    throw new HttpError(400, '路径不合法');
+  }
+  target = target.replace(/\/{2,}/g, '/');
+
+  const { base } = fbConfig();
+  let token = await fbAuth();
+  let res = await fetch(`${base}/api/resources${encodePath(target)}`, { headers: { 'X-Auth': token } });
+  if (res.status === 401 || res.status === 403) {
+    token = await fbAuth(true);
+    res = await fetch(`${base}/api/resources${encodePath(target)}`, { headers: { 'X-Auth': token } });
+  }
+  if (res.status === 404) return json({ exists: false, file_path: target });
+  if (!res.ok) throw new HttpError(502, `FileBrowser 核对失败（HTTP ${res.status}）`);
+
+  let info = {};
+  try {
+    info = await res.json();
+  } catch {
+    info = {};
+  }
+  if (info.isDir) return json({ exists: false, file_path: target });
+  return json({
+    exists: true,
+    file_path: target,
+    size: info.size || 0,
+    modified: info.modified || '',
+  });
 }
 
 async function uploadToFileBrowser(req) {
@@ -535,27 +611,32 @@ async function uploadToFileBrowser(req) {
   }
 
   const safeStem = stem.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60) || 'file';
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  const suffix = Math.random().toString(36).slice(2, 6);
-  const fileName = `${stamp}-${safeStem}-${suffix}.${ext}`;
+  const fileName = buildFileName(original, form.get('file_name'));
   const filePath = `${dir}/${fileName}`;
+
+  // 一次读入内存，便于鉴权失效时重试同一个请求体
+  const bytes = await file.arrayBuffer();
 
   let token = await fbAuth();
   await fbEnsureDir(dir, token);
 
-  let res = await fetch(`${base}/api/resources${encodePath(filePath)}?override=true`, {
-    method: 'POST',
-    headers: { 'X-Auth': token, 'Content-Type': 'application/octet-stream' },
-    body: file,
-  });
-
-  if (res.status === 401 || res.status === 403) {
-    token = await fbAuth(true);
-    await fbEnsureDir(dir, token);
+  let res;
+  try {
     res = await fetch(`${base}/api/resources${encodePath(filePath)}?override=true`, {
       method: 'POST',
       headers: { 'X-Auth': token, 'Content-Type': 'application/octet-stream' },
-      body: file,
+      body: bytes,
+    });
+  } catch {
+    throw new HttpError(502, '上传中断：FileBrowser 无响应或连接被重置');
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    token = await fbAuth(true);
+    res = await fetch(`${base}/api/resources${encodePath(filePath)}?override=true`, {
+      method: 'POST',
+      headers: { 'X-Auth': token, 'Content-Type': 'application/octet-stream' },
+      body: bytes,
     });
   }
 
@@ -656,6 +737,8 @@ export default async function handler(req) {
       case 'upload':
         requirePost(method);
         return await uploadToFileBrowser(req);
+      case 'fbcheck':
+        return await fbCheckFile(req);
       case 'login':
         requirePost(method);
         return await login(req);

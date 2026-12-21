@@ -15,6 +15,8 @@ const saving = ref(false);
 const uploading = ref(false);
 const meta = ref(null);
 const fileInput = ref(null);
+// 正文说明默认收起，只有确实要写时才展开
+const showContent = ref(false);
 
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const ACCEPT_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'];
@@ -79,7 +81,15 @@ async function onFileChange(event) {
     const res = await api.uploadFile(file);
     form.file_path = res.file_path;
     form.file_name = res.file_name;
-    ElMessage.success(`已上传：${res.file_name}`);
+    // 标题留空时自动用文件名（去扩展名）填充，省去手打
+    if (!form.title.trim()) {
+      form.title = res.file_name.replace(/\.[^.]+$/, '').slice(0, 200);
+    }
+    ElMessage.success(
+      res.recovered
+        ? `已上传：${res.file_name}（服务器回执超时，已自动核对文件确实在服务器上）`
+        : `已上传：${res.file_name}`
+    );
   } catch (error) {
     ElMessage.error(error.message);
   } finally {
@@ -103,7 +113,7 @@ async function submit() {
       title: form.title,
       dept: form.dept,
       category: form.category,
-      content: form.content,
+      content: showContent.value ? form.content : '',
       file_url: form.file_url,
       file_path: form.file_path,
       file_name: form.file_name,
@@ -140,6 +150,7 @@ onMounted(async () => {
     form.dept = doc.dept;
     form.category = doc.category;
     form.content = doc.content || '';
+    showContent.value = Boolean((doc.content || '').trim());
     form.file_url = doc.file_url || '';
     form.file_path = doc.file_path || '';
     form.file_name = doc.file_name || '';
@@ -167,36 +178,6 @@ onMounted(async () => {
 
     <div v-loading="loading" class="panel form-panel">
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
-        <el-form-item label="文件标题" prop="title">
-          <el-input
-            v-model="form.title"
-            placeholder="例如：关于召开 2026 学年第一次全体例会的通知"
-            maxlength="200"
-            show-word-limit
-          />
-        </el-form-item>
-
-        <div class="form-grid">
-          <el-form-item label="发布部门" prop="dept">
-            <el-input v-model="form.dept" placeholder="例如：学生会办公室" maxlength="100" />
-          </el-form-item>
-
-          <el-form-item label="文件分类" prop="category">
-            <el-select v-model="form.category" placeholder="请选择分类" style="width: 100%">
-              <el-option v-for="item in CATEGORIES" :key="item" :label="item" :value="item" />
-            </el-select>
-          </el-form-item>
-        </div>
-
-        <el-form-item label="正文内容" prop="content">
-          <el-input
-            v-model="form.content"
-            type="textarea"
-            :rows="14"
-            placeholder="请输入文件正文，支持换行显示"
-          />
-        </el-form-item>
-
         <el-form-item label="文件附件（可选）">
           <div class="upload-box">
             <input
@@ -223,6 +204,42 @@ onMounted(async () => {
               超过 4MB 的文件请先在 FileBrowser 网页上传，再把直链填到下方「外部直链」。
             </div>
           </div>
+        </el-form-item>
+
+        <el-form-item label="文件标题" prop="title">
+          <el-input
+            v-model="form.title"
+            placeholder="例如：关于召开 2026 学年第一次全体例会的通知"
+            maxlength="200"
+            show-word-limit
+          />
+        </el-form-item>
+
+        <div class="form-grid">
+          <el-form-item label="发布部门" prop="dept">
+            <el-input v-model="form.dept" placeholder="例如：学生会办公室" maxlength="100" />
+          </el-form-item>
+
+          <el-form-item label="文件分类" prop="category">
+            <el-select v-model="form.category" placeholder="请选择分类" style="width: 100%">
+              <el-option v-for="item in CATEGORIES" :key="item" :label="item" :value="item" />
+            </el-select>
+          </el-form-item>
+        </div>
+
+        <el-form-item label="补充说明（可选）">
+          <div class="switch-row">
+            <el-switch v-model="showContent" active-text="需要写说明" inactive-text="不需要" />
+            <span class="field-hint inline">默认不写；文件本身会在详情页直接显示</span>
+          </div>
+          <el-input
+            v-if="showContent"
+            v-model="form.content"
+            class="content-input"
+            type="textarea"
+            :rows="6"
+            placeholder="可选：补充发文背景、注意事项等（不填则详情页只显示文件）"
+          />
         </el-form-item>
 
         <el-form-item label="外部直链（可选，替代上传）" prop="file_url">
@@ -321,6 +338,10 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.content-input {
+  margin-top: 12px;
 }
 
 .switch-row {
