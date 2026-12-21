@@ -1,13 +1,27 @@
 <script setup>
-import { reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { Lock, User } from '@element-plus/icons-vue';
 import { api } from '../api';
 import { setAuth } from '../utils/auth';
+import { DEFAULT_LOGO, loadSiteSettings, site } from '../utils/site';
 
 const route = useRoute();
 const router = useRouter();
+
+const logoSrc = computed(() => site.logo || DEFAULT_LOGO);
+
+function onLogoError(e) {
+  if (site.logo) {
+    site.logo = '';
+    if (e && e.target) e.target.src = DEFAULT_LOGO;
+  }
+}
+
+onMounted(() => {
+  loadSiteSettings();
+});
 
 const formRef = ref();
 const loading = ref(false);
@@ -52,7 +66,9 @@ async function submit() {
         <div class="side-glow"></div>
         <div class="side-inner">
           <div class="side-brand">
-            <span class="side-mark">学</span>
+            <span class="side-mark">
+              <img :src="logoSrc" alt="长沙新华学生会会徽" @error="onLogoError" />
+            </span>
             <span class="side-name">长沙新华学生会</span>
           </div>
 
@@ -187,16 +203,22 @@ async function submit() {
 }
 
 .side-mark {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  font-family: 'Songti SC', 'STSong', serif;
-  font-size: 19px;
-  font-weight: 700;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 2px 10px -4px rgba(0, 0, 0, 0.5);
+}
+
+.side-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .side-name {

@@ -139,6 +139,10 @@ export const api = {
   updateDoc: (payload) => request('update', { method: 'POST', body: payload }),
   deleteDoc: (id) => request('delete', { method: 'POST', body: { id } }),
 
+  getSettings: () => request('settings'),
+  saveSetting: (key, value) => request('setting-save', { method: 'POST', body: { key, value } }),
+  resetSetting: (key) => request('setting-reset', { method: 'POST', body: { key } }),
+
   listAdmins: () => request('admins'),
   createAdmin: (payload) => request('admin-create', { method: 'POST', body: payload }),
   deleteAdmin: (id) => request('admin-delete', { method: 'POST', body: { id } }),

@@ -781,6 +781,97 @@ async function streamDocFile(url, { attachment = false } = {}) {
   });
 }
 
+/* ---------------- 站点品牌设置（会徽 / 浏览器标签图标） ---------------- */
+
+// 存 data URL 到 Neon，再由 /api/db?action=asset 以长缓存图片形式输出：
+// 好处是不依赖 FileBrowser（它时通时断），换图后立刻生效，无需重新部署前端。
+const ASSET_KEYS = ['logo', 'favicon'];
+const ASSET_MAX_CHARS = 3.2 * 1024 * 1024; // 约 2.4MB 原图
+const ASSET_MIME = /^data:(image\/(?:png|jpeg|jpg|webp|gif|svg\+xml|vnd\.microsoft\.icon|x-icon));base64,([A-Za-z0-9+/=]+)$/;
+
+let settingsReady = false;
+
+async function ensureSettingsTable(sql) {
+  if (settingsReady) return;
+  await sql`CREATE TABLE IF NOT EXISTS site_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`;
+  settingsReady = true;
+}
+
+async function getSettings() {
+  const sql = getSql();
+  await ensureSettingsTable(sql);
+  const rows = await sql`SELECT key, updated_at FROM site_settings WHERE key IN ('logo', 'favicon')`;
+  const stamps = {};
+  rows.forEach((row) => {
+    stamps[row.key] = new Date(row.updated_at).getTime() || 0;
+  });
+  const url = (key) => (stamps[key] ? `/api/db?action=asset&key=${key}&v=${stamps[key]}` : '');
+  return json(
+    { logo_url: url('logo'), favicon_url: url('favicon') },
+    200,
+    { 'Cache-Control': 'no-store' }
+  );
+}
+
+async function getAsset(url) {
+  const key = text(url.searchParams.get('key'));
+  if (!ASSET_KEYS.includes(key)) throw new HttpError(400, '不支持的资源');
+  const sql = getSql();
+  await ensureSettingsTable(sql);
+  const rows = await sql`SELECT value FROM site_settings WHERE key = ${key}`;
+  const value = rows[0] ? rows[0].value : '';
+  const match = ASSET_MIME.exec(value);
+  if (!match) throw new HttpError(404, '尚未上传自定义图标');
+
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': match[1],
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
+async function saveSetting(req) {
+  await requireAdmin(req);
+  const body = await readBody(req);
+  const key = text(body.key);
+  if (!ASSET_KEYS.includes(key)) throw new HttpError(400, '不支持的设置项');
+  const value = typeof body.value === 'string' ? body.value.trim() : '';
+  if (!ASSET_MIME.test(value)) {
+    throw new HttpError(400, '图片格式不支持，请上传 PNG / JPG / WEBP / SVG 格式');
+  }
+  if (value.length > ASSET_MAX_CHARS) throw new HttpError(413, '图片过大，请上传 2MB 以内的图标');
+
+  const sql = getSql();
+  await ensureSettingsTable(sql);
+  await sql`INSERT INTO site_settings (key, value, updated_at)
+            VALUES (${key}, ${value}, NOW())
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`;
+
+  return json({ ok: true, url: `/api/db?action=asset&key=${key}&v=${Date.now()}` });
+}
+
+async function resetSetting(req) {
+  await requireAdmin(req);
+  const body = await readBody(req);
+  const key = text(body.key);
+  if (!ASSET_KEYS.includes(key)) throw new HttpError(400, '不支持的设置项');
+  const sql = getSql();
+  await ensureSettingsTable(sql);
+  await sql`DELETE FROM site_settings WHERE key = ${key}`;
+  return json({ ok: true });
+}
+
 /* ---------------- 入口 ---------------- */
 
 export default async function handler(req) {
@@ -821,6 +912,17 @@ export default async function handler(req) {
       case 'delete':
         requirePost(method);
         return await deleteDoc(req);
+
+      case 'settings':
+        return await getSettings();
+      case 'asset':
+        return await getAsset(url);
+      case 'setting-save':
+        requirePost(method);
+        return await saveSetting(req);
+      case 'setting-reset':
+        requirePost(method);
+        return await resetSetting(req);
 
       case 'admins':
         return await listAdmins(req);

@@ -57,6 +57,12 @@ const routes = [
         meta: { title: '编辑文件', requiresAuth: true },
       },
       {
+        path: 'settings',
+        name: 'admin-settings',
+        component: () => import('../views/admin/SiteSettings.vue'),
+        meta: { title: '站点设置', requiresAuth: true },
+      },
+      {
         path: 'users',
         name: 'admin-users',
         component: () => import('../views/admin/AdminUsers.vue'),

@@ -112,6 +112,19 @@ vercel --prod
 
 部署完成后访问 `https://你的域名/admin/login`，使用 `admin / suadmin123` 登录。
 
+## 四·五、站点会徽与标签页图标（后台自助更换）
+
+后台左侧导航「站点设置」可以直接上传：
+
+- **站点会徽**：顶栏左侧、登录页左上角（建议 512×512 以上方形图）
+- **浏览器标签页图标**：浏览器标签、收藏夹、手机桌面（建议 192×192 以上正方形）
+
+保存后立即全站生效，**不需要改代码、不需要重新部署**。图片以 data URL 存在 Neon 的 `site_settings` 表里（首次访问自动建表），
+经 `/api/db?action=asset&key=logo` 以长缓存图片输出，不依赖 FileBrowser，因此 FileBrowser 掉线时会徽也能正常显示。
+`public/logo.png` 与 `public/icon-*.png` 只是「默认值」，点「恢复默认」即回到它们。
+
+更换标签页图标后浏览器可能仍显示旧图标，按 `Ctrl+Shift+R` 强制刷新或用无痕窗口打开即可。
+
 ## 五、FileBrowser 配置（后台上传文件）
 
 后台「发布文件」页可以直接选择 PDF / Word / Excel / PPT 上传，文件自动写入 FileBrowser，无需手动复制链接。
@@ -146,6 +159,10 @@ vercel --prod
 | GET | `/api/db?action=admins` | 管理员列表 | 管理员 |
 | POST | `/api/db?action=admin-create` | 新增管理员 | 管理员 |
 | POST | `/api/db?action=admin-delete` | 删除管理员 | 管理员 |
+| GET | `/api/db?action=settings` | 读取站点会徽 / 标签页图标地址 | 公开 |
+| GET | `/api/db?action=asset&key=logo` | 输出会徽图片字节（长缓存） | 公开 |
+| POST | `/api/db?action=setting-save` | 保存会徽 / 标签页图标 | 管理员 |
+| POST | `/api/db?action=setting-reset` | 恢复默认图标 | 管理员 |
 
 管理员接口需在请求头携带 `Authorization: Bearer <token>`，前端已自动处理。
 

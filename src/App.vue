@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { ArrowUp, SwitchButton } from '@element-plus/icons-vue';
 import { clearAuth, getUser, isLoggedIn } from './utils/auth';
+import { DEFAULT_LOGO, loadSiteSettings, site } from './utils/site';
 
 const route = useRoute();
 const router = useRouter();
@@ -11,6 +12,16 @@ const router = useRouter();
 const loggedIn = computed(() => isLoggedIn());
 const user = computed(() => getUser());
 const year = new Date().getFullYear();
+
+// 后台「站点设置」上传的会徽优先，没有就用 public/logo.png
+const logoSrc = computed(() => site.logo || DEFAULT_LOGO);
+
+function onLogoError(e) {
+  if (site.logo) {
+    site.logo = '';
+    if (e && e.target) e.target.src = DEFAULT_LOGO;
+  }
+}
 
 const isHome = computed(() => route.path === '/');
 const isDocs = computed(() => route.path.startsWith('/docs') && !route.path.startsWith('/docs/'));
@@ -36,6 +47,7 @@ function logout() {
 }
 
 onMounted(() => {
+  loadSiteSettings();
   onScroll();
   window.addEventListener('scroll', onScroll, { passive: true });
 });
@@ -50,7 +62,9 @@ onBeforeUnmount(() => {
     <header class="site-header" :class="{ scrolled }">
       <div class="container header-inner">
         <router-link to="/" class="brand">
-          <span class="brand-mark">学</span>
+          <span class="brand-mark">
+            <img :src="logoSrc" alt="长沙新华学生会会徽" @error="onLogoError" />
+          </span>
           <span class="brand-text">
             <strong>长沙新华学生会</strong>
             <small>文件公示平台</small>

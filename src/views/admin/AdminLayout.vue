@@ -1,5 +1,5 @@
 <script setup>
-import { Files, Plus, UserFilled } from '@element-plus/icons-vue';
+import { Brush, Files, Plus, UserFilled } from '@element-plus/icons-vue';
 </script>
 
 <template>
@@ -14,6 +14,10 @@ import { Files, Plus, UserFilled } from '@element-plus/icons-vue';
           <router-link to="/admin/docs/new" class="admin-link">
             <el-icon><Plus /></el-icon>
             发布文件
+          </router-link>
+          <router-link to="/admin/settings" class="admin-link">
+            <el-icon><Brush /></el-icon>
+            站点设置
           </router-link>
           <router-link to="/admin/users" class="admin-link">
             <el-icon><UserFilled /></el-icon>
