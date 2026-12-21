@@ -1,35 +1,27 @@
 <script setup>
-import { computed } from 'vue';
-import { useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
-import { clearAuth, getUser } from '../../utils/auth';
-
-const router = useRouter();
-const user = computed(() => getUser() || {});
-
-function logout() {
-  clearAuth();
-  ElMessage.success('已退出登录');
-  router.replace('/');
-}
+import { Files, Plus, UserFilled } from '@element-plus/icons-vue';
 </script>
 
 <template>
   <div class="admin-shell">
     <div class="admin-bar">
       <div class="container admin-bar-inner">
-        <span class="admin-title">管理后台</span>
-
         <nav class="admin-nav">
-          <router-link to="/admin/docs" class="admin-link">文件管理</router-link>
-          <router-link to="/admin/docs/new" class="admin-link">发布文件</router-link>
-          <router-link to="/admin/users" class="admin-link">账号管理</router-link>
+          <router-link to="/admin/docs" class="admin-link">
+            <el-icon><Files /></el-icon>
+            文件管理
+          </router-link>
+          <router-link to="/admin/docs/new" class="admin-link">
+            <el-icon><Plus /></el-icon>
+            发布文件
+          </router-link>
+          <router-link to="/admin/users" class="admin-link">
+            <el-icon><UserFilled /></el-icon>
+            账号管理
+          </router-link>
         </nav>
 
-        <div class="admin-user">
-          <span class="admin-user-name">{{ user.real_name || user.username }}</span>
-          <el-button link type="primary" @click="logout">退出登录</el-button>
-        </div>
+        <router-link to="/" class="admin-back">返回前台 →</router-link>
       </div>
     </div>
 
@@ -45,9 +37,10 @@ function logout() {
 }
 
 .admin-bar {
-  background: #fff;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 4px 14px -12px rgba(16, 24, 40, 0.35);
 }
 
 .admin-bar-inner {
@@ -59,17 +52,6 @@ function logout() {
   padding: 8px 0;
 }
 
-.admin-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #fff;
-  background: var(--brand);
-  padding: 4px 12px;
-  border-radius: 6px;
-  letter-spacing: 1px;
-  flex-shrink: 0;
-}
-
 .admin-nav {
   display: flex;
   gap: 4px;
@@ -77,11 +59,20 @@ function logout() {
 }
 
 .admin-link {
-  padding: 6px 14px;
-  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 13px;
+  border-radius: 8px;
   font-size: 13.5px;
   color: var(--text-2);
-  transition: all 0.2s;
+  transition: all 0.18s var(--ease);
+  white-space: nowrap;
+}
+
+.admin-link .el-icon {
+  font-size: 14px;
+  opacity: 0.75;
 }
 
 .admin-link:hover {
@@ -97,24 +88,25 @@ function logout() {
 
 /* 精确匹配：发布页激活时不同时高亮“文件管理” */
 .admin-link.router-link-exact-active {
-  background: var(--brand);
+  background: linear-gradient(145deg, var(--brand-mid), var(--brand-dark));
   color: #fff;
+  box-shadow: 0 6px 14px -12px rgba(20, 39, 95, 0.9);
 }
 
-.admin-user {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.admin-link.router-link-exact-active .el-icon {
+  opacity: 1;
+}
+
+.admin-back {
+  margin-left: auto;
   font-size: 13px;
   color: var(--muted);
   flex-shrink: 0;
+  transition: color 0.18s;
 }
 
-.admin-user-name {
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.admin-back:hover {
+  color: var(--brand);
 }
 
 .admin-content {
@@ -138,11 +130,7 @@ function logout() {
     font-size: 13px;
   }
 
-  .admin-user {
-    margin-left: auto;
-  }
-
-  .admin-user-name {
+  .admin-back {
     display: none;
   }
 

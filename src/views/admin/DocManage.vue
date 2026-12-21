@@ -147,8 +147,30 @@ onMounted(load);
 }
 
 .table-wrap {
-  padding: 6px 10px;
+  padding: 4px 14px 8px;
   overflow-x: auto;
+}
+
+.table-wrap :deep(.el-table) {
+  --el-table-border-color: #eef1f7;
+  --el-table-header-bg-color: #f7f9fd;
+  --el-table-row-hover-bg-color: #f6f9ff;
+  font-size: 13.4px;
+}
+
+.table-wrap :deep(.el-table th.el-table__cell) {
+  background: #f7f9fd;
+  font-weight: 600;
+  color: var(--text-2);
+  height: 46px;
+}
+
+.table-wrap :deep(.el-table td.el-table__cell) {
+  padding: 11px 0;
+}
+
+.table-wrap :deep(.el-table__inner-wrapper::before) {
+  display: none;
 }
 
 .title-link {

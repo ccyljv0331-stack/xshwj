@@ -135,8 +135,8 @@ function setup(doc) {
     error.value = '该文件未上传附件';
     return;
   }
-  // 仅「上传到 FileBrowser 且无外链」的 PDF 需要 pdf.js 渲染；其余交给 iframe
-  if (useProxy.value && isPdf.value) renderPdf(doc);
+  // 有公开直链的 PDF 交给浏览器原生阅读器；站内上传的走 pdf.js 渲染
+  if (isPdf.value && useProxy.value) renderPdf(doc);
 }
 
 watch(
@@ -152,40 +152,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="doc && (doc.file_path || doc.file_url)" ref="viewerEl" class="file-viewer">
-    <!-- ① 有外部直链：浏览器原生 PDF / Office 预览，不走代理、不吃 CORS -->
-    <template v-if="useDirect">
-      <iframe
-        v-if="isPdf"
-        :src="directSrc"
-        class="pdf-frame"
-        frameborder="0"
-        title="PDF 在线预览"
-      ></iframe>
-
-      <iframe
-        v-else-if="isOffice"
-        :src="officeFrameSrc"
-        class="office-frame"
-        frameborder="0"
-        title="Office 在线预览"
-      ></iframe>
-
-      <div v-else class="viewer-state">
-        <el-icon class="state-icon"><Document /></el-icon>
-        该格式不支持在线预览
-        <el-button tag="a" :href="directSrc" target="_blank" size="small">
-          <el-icon><Download /></el-icon>
-          下载文件
-        </el-button>
-      </div>
-
-      <div v-if="isPdf" class="viewer-hint">
-        若上方空白，说明文件服务暂时不可用，可点「下载原件」查看。
-      </div>
+    <!-- ① PDF + 公开直链：浏览器原生阅读器，最快最稳 -->
+    <template v-if="isPdf && useDirect">
+      <iframe :src="directSrc" class="pdf-frame" frameborder="0" title="PDF 在线预览"></iframe>
+      <div class="viewer-hint">若上方空白，说明文件服务暂时不可用，可点「下载原件」查看。</div>
     </template>
 
-    <!-- ② 上传到 FileBrowser 的 PDF：服务端代理 + pdf.js（带水印） -->
-    <template v-else-if="useProxy && isPdf">
+    <!-- ② 站内上传的 PDF：服务端代理 + pdf.js（带水印） -->
+    <template v-else-if="isPdf && useProxy">
       <div v-if="loading" class="viewer-state">正在加载文件…（自建文件服务较慢时需等几秒）</div>
       <el-alert v-if="error" :title="error" type="warning" :closable="false" class="viewer-alert" />
       <div v-for="page in pages" :key="page.num" class="page-wrap">
@@ -193,8 +167,8 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <!-- ③ 上传的 Word / Excel / PPT -->
-    <template v-else-if="useProxy && isOffice">
+    <!-- ③ 其余 Office 格式（.doc / Excel / PPT）：交给微软在线预览 -->
+    <template v-else-if="isOffice">
       <iframe :src="officeFrameSrc" class="office-frame" frameborder="0" title="Office 在线预览"></iframe>
       <div class="viewer-hint">若上方空白，可直接下载查看。</div>
     </template>
@@ -267,11 +241,7 @@ onBeforeUnmount(() => {
   background: #fff;
 }
 
-.viewer-hint {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #9ca3af;
-}
+
 
 @media (max-width: 768px) {
   .pdf-frame {

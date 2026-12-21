@@ -8,7 +8,7 @@
 - 后端：Vercel Edge Function（`api/db.js`）
 - 数据库：Neon PostgreSQL（`@neondatabase/serverless`）
 - 文件存储：FileBrowser（后台填写 PDF 公开直链）
-- 密码：bcryptjs 哈希存储
+- 密码：WebCrypto PBKDF2-SHA256 哈希存储（Edge 运行时可用，不依赖 bcryptjs）
 - PDF 预览：pdfjs-dist（前端渲染，水印仅叠加在画布上）
 
 ## 目录结构
@@ -112,12 +112,21 @@ vercel --prod
 
 部署完成后访问 `https://你的域名/admin/login`，使用 `admin / suadmin123` 登录。
 
-## 五、FileBrowser 文件配置
+## 五、FileBrowser 配置（后台上传文件）
 
-1. 将 PDF 上传到 FileBrowser。
-2. 对该文件创建**公开分享链接**（Share），或在允许公开下载的前提下复制文件直链。
-3. 复制形如 `https://file.example.com/api/public/dl/xxxx?token=xxxx` 的直链，填入后台「FileBrowser 文件直链」。
-4. 直链必须能被服务器直接访问；PDF 预览由 `/api/db?action=pdf&id=xxx` 服务端转发，因此**不需要给 FileBrowser 配置 CORS**。下载按钮则直接打开该直链。
+后台「发布文件」页可以直接选择 PDF / Word / Excel / PPT 上传，文件自动写入 FileBrowser，无需手动复制链接。
+
+1. 在 Vercel 环境变量里配置三项：
+   | Key | 值 |
+   | --- | --- |
+   | `FB_URL` | FileBrowser 公网地址，如 `https://fb.example.com`（结尾不要带 `/`） |
+   | `FB_USER` | 对该目录有「创建 + 修改」权限的账号 |
+   | `FB_PASS` | 上面对应账号的密码 |
+   | `FB_DIR` | 可选，上传目录，默认 `/docs`（不存在会自动创建） |
+2. 文件读写全部由服务端带鉴权转发（`X-Auth`），因此 **FileBrowser 不需要开 CORS、也不需要做公开分享**，原始文件不会被匿名访问。
+3. 单个文件上限 **4MB**（Vercel 函数请求体限制）。超过 4MB 的文件仍走老办法：在 FileBrowser 网页上传 → 复制公开直链 → 填到「外部直链」。
+4. 附件读取：`/api/db?action=pdf&id=` 在线预览、`/api/db?action=download&id=` 下载，都是服务端代理，与文件在 FileBrowser 的实际位置无关。
+5. Word / Excel / PPT 无原生预览，详情页提供「Office 在线预览」（走 `view.officeapps.live.com`，需要附件地址公网可访问，即本站代理地址）。
 
 ## 六、接口说明（统一 `/api/db.js`）
 
@@ -126,7 +135,9 @@ vercel --prod
 | GET | `/api/db?action=home` | 首页置顶 + 最新文件 | 公开 |
 | GET | `/api/db?action=docs&category=&page=&pageSize=` | 文件列表/分类筛选/分页 | 公开 |
 | GET | `/api/db?action=doc&id=` | 文件详情 | 公开 |
-| GET | `/api/db?action=pdf&id=` | PDF 转发（供 pdf.js 使用） | 公开 |
+| GET | `/api/db?action=pdf&id=` | 附件在线预览转发（pdf.js 用） | 公开 |
+| GET | `/api/db?action=download&id=` | 附件下载（附件名取自 file_name） | 公开 |
+| POST | `/api/db?action=upload` | 上传文件到 FileBrowser，返回 `file_path` | 管理员 |
 | POST | `/api/db?action=view` | 阅读量 +1 | 公开 |
 | POST | `/api/db?action=login` | 管理员登录，返回令牌 | 公开 |
 | POST | `/api/db?action=create` | 新增文件 | 管理员 |
@@ -149,7 +160,9 @@ vercel --prod
 | dept | TEXT | 发布部门 |
 | category | TEXT | 分类 |
 | content | TEXT | 正文 |
-| file_url | TEXT | FileBrowser PDF 直链 |
+| file_url | TEXT | 外部直链（兼容旧数据，可空） |
+| file_path | TEXT | FileBrowser 内文件路径（后台上传后自动写入） |
+| file_name | TEXT | 原始文件名（展示与下载名） |
 | is_top | BOOLEAN | 是否置顶 |
 | view_count | INTEGER | 阅读量 |
 | created_at | TIMESTAMPTZ | 发布时间 |
@@ -160,7 +173,7 @@ vercel --prod
 | --- | --- | --- |
 | id | SERIAL | 主键 |
 | username | TEXT | 用户名（唯一） |
-| password_hash | TEXT | bcrypt 哈希 |
+| password_hash | TEXT | PBKDF2 哈希（`pbkdf2$100000$salt$hash`） |
 | real_name | TEXT | 姓名/备注 |
 | created_at | TIMESTAMPTZ | 创建时间 |
 
@@ -170,7 +183,7 @@ vercel --prod
 - 正式使用前请修改初始密码。生成新哈希：
 
   ```bash
-  node -e "import('bcryptjs').then(async m => console.log(await m.default.hash('你的新密码', 10)))"
+  node scripts/hash-password.mjs 新密码
   ```
 
   然后在 Neon SQL Editor 执行：
@@ -185,7 +198,10 @@ vercel --prod
 
 ## 九、常见问题
 
-1. **登录提示「用户名或密码错误」**：确认已执行 `sql/schema.sql`，且 `DATABASE_URL` 指向同一数据库。
-2. **PDF 预览失败**：确认 FileBrowser 直链可在浏览器无痕窗口直接打开（分享链接未过期），并检查服务器能否访问该地址。
-3. **刷新子页面 404**：确认项目根目录的 `vercel.json` 已随代码部署（已配置 `/docs`、`/preview`、`/admin` 的 SPA 回退）。
-4. **部署后接口 500**：在 Vercel 项目 Settings → Environment Variables 检查 `DATABASE_URL`，修改环境变量后需重新部署。
+1. **登录提示「用户名或密码错误」**：确认已执行 `sql/schema.sql`，且库里的 `password_hash` 以 `pbkdf2$` 开头（`$2b$` 表示旧 bcrypt，需跑 `sql/migrate-pbkdf2.sql`）。
+2. **PDF/Word 预览失败**：确认 `FB_URL / FB_USER / FB_PASS` 已配置且能从公网访问；后台「上传」返回的 `file_path` 应形如 `/docs/2026...-文件名.pdf`。
+3. **上传报「文件超过 4MB」**：Vercel 函数请求体上限所致，改用 FileBrowser 网页上传 + 「外部直链」。
+4. **上传报「FileBrowser 登录失败（HTTP 401）」**：`FB_USER / FB_PASS` 不对，或该账号没有目标目录的创建权限。
+5. **数据库缺字段报错**：已上线后新增附件功能时，需执行 `sql/migrate-file-path.sql`。
+6. **刷新子页面 404**：确认项目根目录的 `vercel.json` 已随代码部署（已配置 `/docs`、`/preview`、`/admin` 的 SPA 回退）。
+7. **部署后接口 500**：在 Vercel 项目 Settings → Environment Variables 检查 `DATABASE_URL` 与 `FB_*`，修改环境变量后需重新部署。

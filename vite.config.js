@@ -55,8 +55,9 @@ function devEdgeApi() {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  if (env.DATABASE_URL) process.env.DATABASE_URL = env.DATABASE_URL;
-  if (env.AUTH_SECRET) process.env.AUTH_SECRET = env.AUTH_SECRET;
+  for (const key of ['DATABASE_URL', 'AUTH_SECRET', 'FB_URL', 'FB_USER', 'FB_PASS', 'FB_DIR']) {
+    if (env[key]) process.env[key] = env[key];
+  }
 
   return {
     plugins: [vue(), devEdgeApi()],

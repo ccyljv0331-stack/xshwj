@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
+import { DocumentAdd, UploadFilled } from '@element-plus/icons-vue';
 import { api } from '../../api';
 import { CATEGORIES, formatDate, formatViews } from '../../utils/format';
 
@@ -13,6 +14,7 @@ const formRef = ref();
 const loading = ref(false);
 const saving = ref(false);
 const uploading = ref(false);
+const dragging = ref(false);
 const meta = ref(null);
 const fileInput = ref(null);
 // 正文说明默认收起，只有确实要写时才展开
@@ -64,8 +66,16 @@ async function onFileChange(event) {
   const input = event.target;
   const file = input.files?.[0];
   input.value = '';
-  if (!file) return;
+  if (file) await processFile(file);
+}
 
+function handleDrop(event) {
+  dragging.value = false;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) processFile(file);
+}
+
+async function processFile(file) {
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   if (!ACCEPT_EXT.includes(ext)) {
     ElMessage.error(`仅支持 ${ACCEPT_EXT.join(' / ')} 格式`);
@@ -81,6 +91,8 @@ async function onFileChange(event) {
     const res = await api.uploadFile(file);
     form.file_path = res.file_path;
     form.file_name = res.file_name;
+    // 服务端同时建好了 FileBrowser 公开分享直链，预览直接用它（浏览器直连，最快）
+    if (res.file_url) form.file_url = res.file_url;
     // 标题留空时自动用文件名（去扩展名）填充，省去手打
     if (!form.title.trim()) {
       form.title = res.file_name.replace(/\.[^.]+$/, '').slice(0, 200);
@@ -100,6 +112,8 @@ async function onFileChange(event) {
 function clearFile() {
   form.file_path = '';
   form.file_name = '';
+  // 由上传自动生成的分享直链一并清掉，手填的外链保留
+  if (form.file_url && form.file_url.includes('/api/public/dl/')) form.file_url = '';
 }
 
 async function submit() {
@@ -178,31 +192,48 @@ onMounted(async () => {
 
     <div v-loading="loading" class="panel form-panel">
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
-        <el-form-item label="文件附件（可选）">
-          <div class="upload-box">
-            <input
-              ref="fileInput"
-              type="file"
-              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
-              hidden
-              @change="onFileChange"
-            />
-            <div class="upload-row">
-              <el-button :loading="uploading" @click="pickFile">
-                {{ uploading ? '上传中…' : '选择文件上传' }}
-              </el-button>
-              <span class="field-hint inline">PDF / Word / Excel / PPT，单个不超过 4MB</span>
-            </div>
+        <el-form-item label="文件附件（推荐先上传，标题会自动填好）">
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+            hidden
+            @change="onFileChange"
+          />
 
-            <div v-if="form.file_name" class="uploaded-file">
-              <span class="uploaded-name">{{ form.file_name }}</span>
-              <el-button link type="danger" @click="clearFile">移除</el-button>
-            </div>
+          <div
+            class="dropzone"
+            :class="{ dragging, filled: !!form.file_name, busy: uploading }"
+            @click="pickFile"
+            @dragover.prevent="dragging = true"
+            @dragenter.prevent="dragging = true"
+            @dragleave.prevent="dragging = false"
+            @drop.prevent="handleDrop"
+          >
+            <template v-if="uploading">
+              <el-icon class="dz-icon spinning"><UploadFilled /></el-icon>
+              <p class="dz-title">正在上传…</p>
+              <p class="dz-sub">文件较大或网络较慢时需要等一会，请不要关闭页面</p>
+            </template>
 
-            <div class="field-hint">
-              文件直接上传到学生会 FileBrowser，发布后详情页自动出现预览/下载按钮。
-              超过 4MB 的文件请先在 FileBrowser 网页上传，再把直链填到下方「外部直链」。
-            </div>
+            <template v-else-if="form.file_name">
+              <el-icon class="dz-icon ok"><DocumentAdd /></el-icon>
+              <p class="dz-title">{{ form.file_name }}</p>
+              <p class="dz-sub">已上传成功 · 点击可更换文件</p>
+              <el-button link type="danger" class="dz-remove" @click.stop="clearFile">移除文件</el-button>
+            </template>
+
+            <template v-else>
+              <el-icon class="dz-icon"><UploadFilled /></el-icon>
+              <p class="dz-title">点击选择文件，或直接拖拽到这里</p>
+              <p class="dz-sub">支持 PDF / Word / Excel / PPT，单个不超过 4MB</p>
+              <p class="dz-tip">建议上传 PDF：所有设备打开即可直接预览，不用下载</p>
+            </template>
+          </div>
+
+          <div class="field-hint">
+            文件上传到学生会 FileBrowser，发布后详情页自动内嵌预览，无需访客手动跳转。
+            超过 4MB 的文件请先在 FileBrowser 网页上传，再把直链填到下方「外部直链」。
           </div>
         </el-form-item>
 
@@ -289,7 +320,7 @@ onMounted(async () => {
 
 .form-panel {
   max-width: 900px;
-  padding: 26px 30px 22px;
+  padding: 28px 32px 24px;
 }
 
 .form-grid {
@@ -309,35 +340,88 @@ onMounted(async () => {
   margin-top: 0;
 }
 
-.upload-box {
+.dropzone {
   width: 100%;
+  padding: 30px 20px 26px;
+  border: 1.5px dashed #c6d2ea;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #fbfcff, #f5f8ff);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.2s var(--ease), background 0.2s var(--ease),
+    transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
 }
 
-.upload-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+.dropzone:hover,
+.dropzone.dragging {
+  border-color: var(--brand);
+  background: linear-gradient(180deg, #f4f8ff, #eaf1ff);
+  box-shadow: 0 8px 24px -16px rgba(20, 39, 95, 0.6);
 }
 
-.uploaded-file {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border: 1px dashed #c7d2fe;
-  border-radius: 8px;
-  background: #f5f7ff;
+.dropzone.filled {
+  border-style: solid;
+  border-color: #b7d3bc;
+  background: linear-gradient(180deg, #f7fdf8, #eefaf1);
+}
+
+.dropzone.busy {
+  cursor: progress;
+  border-color: var(--brand);
+  background: linear-gradient(180deg, #f4f8ff, #eaf1ff);
+}
+
+.dz-icon {
+  font-size: 34px;
+  color: #9fb2d4;
+  margin-bottom: 4px;
+}
+
+.dz-icon.ok {
+  color: #22a06b;
+}
+
+.dz-icon.spinning {
+  color: var(--brand);
+  animation: dz-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes dz-pulse {
+  0%, 100% { transform: translateY(0); opacity: 1; }
+  50% { transform: translateY(-4px); opacity: 0.65; }
+}
+
+.dz-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
   max-width: 100%;
-}
-
-.uploaded-name {
-  font-size: 13px;
-  color: var(--brand-dark);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dz-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.dz-tip {
+  margin-top: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fff7ed;
+  border: 1px solid #fde3c6;
+  color: #b45309;
+  font-size: 11.8px;
+}
+
+.dz-remove {
+  margin-top: 4px;
 }
 
 .content-input {

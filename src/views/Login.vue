@@ -48,60 +48,81 @@ async function submit() {
 <template>
   <div class="login-page">
     <div class="login-card">
-      <div class="login-brand">
-        <span class="brand-mark">学</span>
-        <div>
-          <h1>管理员登录</h1>
-          <p>长沙新华学生会 · 文件公示平台</p>
+      <section class="login-side">
+        <div class="side-glow"></div>
+        <div class="side-inner">
+          <div class="side-brand">
+            <span class="side-mark">学</span>
+            <span class="side-name">长沙新华学生会</span>
+          </div>
+
+          <h2 class="side-title">文件公示平台<br />管理后台</h2>
+          <p class="side-desc">
+            发布通知、上传文件、维护公示内容。<br />
+            所有操作仅限学生会授权工作人员。
+          </p>
+
+          <ul class="side-list">
+            <li>文件直传，发布即自动生成预览</li>
+            <li>阅读量统计与置顶管理</li>
+            <li>多管理员账号协同维护</li>
+          </ul>
         </div>
-      </div>
+      </section>
 
-      <el-form
-        ref="formRef"
-        :model="form"
-        :rules="rules"
-        label-position="top"
-        class="login-form"
-        @submit.prevent
-      >
-        <el-form-item label="用户名" prop="username">
-          <el-input
-            v-model="form.username"
-            :prefix-icon="User"
-            placeholder="请输入管理员用户名"
-            size="large"
-            autocomplete="username"
-          />
-        </el-form-item>
+      <section class="login-main">
+        <div class="form-head">
+          <h1>管理员登录</h1>
+          <p>请输入已分配的账号与密码</p>
+        </div>
 
-        <el-form-item label="密码" prop="password">
-          <el-input
-            v-model="form.password"
-            type="password"
-            :prefix-icon="Lock"
-            placeholder="请输入密码"
-            size="large"
-            show-password
-            autocomplete="current-password"
-            @keyup.enter="submit"
-          />
-        </el-form-item>
-
-        <el-button
-          type="primary"
-          size="large"
-          class="login-btn"
-          :loading="loading"
-          @click="submit"
+        <el-form
+          ref="formRef"
+          :model="form"
+          :rules="rules"
+          label-position="top"
+          class="login-form"
+          @submit.prevent
         >
-          登 录
-        </el-button>
-      </el-form>
+          <el-form-item label="用户名" prop="username">
+            <el-input
+              v-model="form.username"
+              :prefix-icon="User"
+              placeholder="请输入用户名"
+              size="large"
+              autocomplete="username"
+            />
+          </el-form-item>
 
-      <div class="login-foot">
-        <span>仅限学生会工作人员使用</span>
-        <router-link to="/">返回首页</router-link>
-      </div>
+          <el-form-item label="密码" prop="password">
+            <el-input
+              v-model="form.password"
+              type="password"
+              :prefix-icon="Lock"
+              placeholder="请输入密码"
+              size="large"
+              show-password
+              autocomplete="current-password"
+              @keyup.enter="submit"
+            />
+          </el-form-item>
+
+          <el-button
+            type="primary"
+            size="large"
+            class="login-btn"
+            :loading="loading"
+            @click="submit"
+          >
+            登 录
+          </el-button>
+        </el-form>
+
+        <div class="login-foot">
+          <router-link to="/" class="back-home">← 返回文件公示首页</router-link>
+          <span class="foot-note">忘记密码请联系系统管理员</span>
+        </div>
+      </section>
     </div>
   </div>
 </template>
@@ -112,90 +133,210 @@ async function submit() {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 48px 16px;
+  padding: 46px 16px;
   background:
-    radial-gradient(circle at 15% 20%, rgba(30, 58, 138, 0.08), transparent 40%),
-    radial-gradient(circle at 85% 80%, rgba(30, 58, 138, 0.07), transparent 42%);
+    radial-gradient(circle at 12% 18%, rgba(30, 58, 138, 0.09), transparent 42%),
+    radial-gradient(circle at 88% 82%, rgba(30, 58, 138, 0.08), transparent 44%),
+    var(--bg);
 }
 
 .login-card {
+  display: grid;
+  grid-template-columns: 0.92fr 1fr;
   width: 100%;
-  max-width: 420px;
+  max-width: 860px;
   background: #fff;
   border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: var(--shadow);
-  padding: 34px 34px 26px;
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
 }
 
-.login-brand {
+/* 左侧品牌面板 */
+.login-side {
+  position: relative;
+  overflow: hidden;
+  padding: 40px 34px;
+  color: #fff;
+  background: linear-gradient(150deg, #101d47, #1a3179 55%, #2b4da8);
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding-bottom: 22px;
-  margin-bottom: 22px;
-  border-bottom: 1px solid var(--border);
 }
 
-.brand-mark {
-  width: 46px;
-  height: 46px;
-  flex-shrink: 0;
+.side-glow {
+  position: absolute;
+  width: 320px;
+  height: 320px;
+  right: -120px;
+  top: -110px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(120, 158, 255, 0.55), transparent 68%);
+  filter: blur(50px);
+}
+
+.side-inner {
+  position: relative;
+  z-index: 1;
+}
+
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 34px;
+}
+
+.side-mark {
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
-  border-radius: 10px;
-  background: linear-gradient(140deg, #23479f, #14275f);
-  color: #fff;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   font-family: 'Songti SC', 'STSong', serif;
-  font-size: 26px;
+  font-size: 19px;
   font-weight: 700;
 }
 
-.login-brand h1 {
-  font-size: 20px;
-  color: var(--brand-dark);
-  letter-spacing: 1px;
-  margin-bottom: 3px;
+.side-name {
+  font-size: 13.5px;
+  letter-spacing: 1.6px;
+  color: rgba(255, 255, 255, 0.86);
 }
 
-.login-brand p {
-  font-size: 12.5px;
+.side-title {
+  font-size: 25px;
+  line-height: 1.5;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin-bottom: 14px;
+}
+
+.side-desc {
+  font-size: 13px;
+  line-height: 1.9;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.side-list {
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.side-list li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 12.6px;
+  color: rgba(255, 255, 255, 0.74);
+}
+
+.side-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+/* 右侧表单 */
+.login-main {
+  padding: 40px 38px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.form-head {
+  margin-bottom: 24px;
+}
+
+.form-head h1 {
+  font-size: 21px;
+  color: var(--brand-dark);
+  letter-spacing: 0.8px;
+  margin-bottom: 6px;
+}
+
+.form-head p {
+  font-size: 12.8px;
   color: var(--muted);
+}
+
+.login-form :deep(.el-form-item__label) {
+  font-size: 13px;
+  color: var(--text-2);
+  padding-bottom: 4px;
 }
 
 .login-btn {
   width: 100%;
-  margin-top: 6px;
+  margin-top: 8px;
   letter-spacing: 4px;
+  font-weight: 600;
+  box-shadow: 0 10px 22px -12px rgba(20, 39, 95, 0.85);
 }
 
 .login-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   margin-top: 22px;
   padding-top: 16px;
   border-top: 1px dashed var(--border);
-  font-size: 12.5px;
+  font-size: 12.3px;
   color: var(--muted);
+  flex-wrap: wrap;
 }
 
-.login-foot a {
+.back-home {
   color: var(--brand);
 }
 
-.login-foot a:hover {
+.back-home:hover {
   text-decoration: underline;
+}
+
+@media (max-width: 820px) {
+  .login-card {
+    grid-template-columns: 1fr;
+    max-width: 420px;
+  }
+
+  .login-side {
+    padding: 26px 26px 24px;
+  }
+
+  .side-brand {
+    margin-bottom: 18px;
+  }
+
+  .side-title {
+    font-size: 20px;
+  }
+
+  .side-desc,
+  .side-list {
+    display: none;
+  }
+
+  .login-main {
+    padding: 26px 24px 22px;
+  }
 }
 
 @media (max-width: 768px) {
   .login-page {
-    padding: 28px 14px;
+    padding: 26px 14px;
     min-height: auto;
-  }
-
-  .login-card {
-    padding: 26px 20px 20px;
   }
 }
 </style>

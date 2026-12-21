@@ -233,21 +233,39 @@ function parseDocInput(body) {
 async function getHome() {
   const sql = getSql();
   const topDocs = await sql`
-    SELECT id, title, dept, category, is_top, view_count, created_at
+    SELECT id, title, dept, category, is_top, view_count, created_at, file_name, file_path, file_url
     FROM docs WHERE is_top = TRUE
     ORDER BY created_at DESC LIMIT 6
   `;
   const latestDocs = await sql`
-    SELECT id, title, dept, category, is_top, view_count, created_at
+    SELECT id, title, dept, category, is_top, view_count, created_at, file_name, file_path, file_url
     FROM docs
     ORDER BY created_at DESC LIMIT 8
   `;
-  return json({ topDocs, latestDocs });
+
+  const statRows = await sql`
+    SELECT COUNT(*)::int AS total, COALESCE(SUM(view_count), 0)::int AS views FROM docs
+  `;
+  const catRows = await sql`
+    SELECT category, COUNT(*)::int AS count FROM docs GROUP BY category
+  `;
+
+  return json({
+    topDocs,
+    latestDocs,
+    stats: {
+      total: statRows[0]?.total ?? 0,
+      views: statRows[0]?.views ?? 0,
+      categories: catRows,
+    },
+  });
 }
 
 async function listDocs(url) {
   const sql = getSql();
   const category = text(url.searchParams.get('category'));
+  const keyword = text(url.searchParams.get('keyword'));
+  const sort = text(url.searchParams.get('sort')) || 'latest';
 
   const page = Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1);
   const pageSize = Math.min(50, Math.max(1, Number.parseInt(url.searchParams.get('pageSize'), 10) || 10));
@@ -256,26 +274,61 @@ async function listDocs(url) {
   if (category && !CATEGORIES.includes(category)) {
     throw new HttpError(400, '无效的文件分类');
   }
+  if (keyword && keyword.length > 60) {
+    throw new HttpError(400, '搜索关键词过长');
+  }
 
-  const list = category
-    ? await sql`
-        SELECT id, title, dept, category, is_top, view_count, created_at
-        FROM docs WHERE category = ${category}
-        ORDER BY is_top DESC, created_at DESC
-        LIMIT ${pageSize} OFFSET ${offset}
-      `
-    : await sql`
-        SELECT id, title, dept, category, is_top, view_count, created_at
-        FROM docs
-        ORDER BY is_top DESC, created_at DESC
-        LIMIT ${pageSize} OFFSET ${offset}
-      `;
+  const kw = keyword ? `%${keyword}%` : null;
 
-  const totalRows = category
-    ? await sql`SELECT COUNT(*)::int AS count FROM docs WHERE category = ${category}`
-    : await sql`SELECT COUNT(*)::int AS count FROM docs`;
+  try {
+    const cat = category || null;
+    const list =
+      sort === 'views'
+        ? await sql`
+            SELECT id, title, dept, category, is_top, view_count, created_at, file_name, file_path, file_url FROM docs
+            WHERE (${cat}::text IS NULL OR category = ${cat})
+              AND (${kw}::text IS NULL OR title ILIKE ${kw} OR dept ILIKE ${kw} OR category ILIKE ${kw})
+            ORDER BY is_top DESC, view_count DESC, created_at DESC
+            LIMIT ${pageSize} OFFSET ${offset}
+          `
+        : await sql`
+            SELECT id, title, dept, category, is_top, view_count, created_at, file_name, file_path, file_url FROM docs
+            WHERE (${cat}::text IS NULL OR category = ${cat})
+              AND (${kw}::text IS NULL OR title ILIKE ${kw} OR dept ILIKE ${kw} OR category ILIKE ${kw})
+            ORDER BY is_top DESC, created_at DESC
+            LIMIT ${pageSize} OFFSET ${offset}
+          `;
 
-  return json({ list, total: totalRows[0]?.count ?? 0, page, pageSize });
+    const totalRows = await sql`
+      SELECT COUNT(*)::int AS count FROM docs
+      WHERE (${cat}::text IS NULL OR category = ${cat})
+        AND (${kw}::text IS NULL OR title ILIKE ${kw} OR dept ILIKE ${kw} OR category ILIKE ${kw})
+    `;
+
+    return json({ list, total: totalRows[0]?.count ?? 0, page, pageSize });
+  } catch (err) {
+    // 兜底：参数化写法异常时（极少见），退回基础查询，保证列表不白屏
+    console.error('[docs] fallback', err?.message);
+    const list = category
+      ? await sql`
+          SELECT id, title, dept, category, is_top, view_count, created_at, file_name, file_path, file_url
+          FROM docs WHERE category = ${category}
+          ORDER BY is_top DESC, created_at DESC
+          LIMIT ${pageSize} OFFSET ${offset}
+        `
+      : await sql`
+          SELECT id, title, dept, category, is_top, view_count, created_at, file_name, file_path, file_url
+          FROM docs
+          ORDER BY is_top DESC, created_at DESC
+          LIMIT ${pageSize} OFFSET ${offset}
+        `;
+
+    const totalRows = category
+      ? await sql`SELECT COUNT(*)::int AS count FROM docs WHERE category = ${category}`
+      : await sql`SELECT COUNT(*)::int AS count FROM docs`;
+
+    return json({ list, total: totalRows[0]?.count ?? 0, page, pageSize });
+  }
 }
 
 async function getDoc(url) {
@@ -283,7 +336,13 @@ async function getDoc(url) {
   const id = parseId(url.searchParams.get('id'));
   const rows = await sql`SELECT * FROM docs WHERE id = ${id}`;
   if (!rows.length) throw new HttpError(404, '文件不存在或已被删除');
-  return json({ doc: rows[0] });
+  const doc = rows[0];
+  // 无外链的老数据补一个公开直链，首访略慢，之后直接命中
+  if (!doc.file_url && doc.file_path) {
+    const link = await ensureShareLink(doc);
+    if (link) doc.file_url = link;
+  }
+  return json({ doc });
 }
 
 async function increaseView(req) {
@@ -644,8 +703,16 @@ async function uploadToFileBrowser(req) {
     throw new HttpError(502, `上传到 FileBrowser 失败（HTTP ${res.status}）`);
   }
 
+  // 顺手建一条公开分享直链，预览时由访客浏览器直连，不走 Vercel 代理
+  const fileUrl = await withTimeout(createShareLink(filePath), 6000);
+
   return json(
-    { file_path: filePath, file_name: `${safeStem}.${ext}`, size: file.size },
+    {
+      file_path: filePath,
+      file_url: fileUrl || '',
+      file_name: `${safeStem}.${ext}`,
+      size: file.size,
+    },
     201
   );
 }
