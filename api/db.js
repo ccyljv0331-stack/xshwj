@@ -645,6 +645,71 @@ async function fbCheckFile(req) {
   });
 }
 
+// 超时保护：FileBrowser 经内网穿透，链路慢或掉线时不能让详情页一直等
+function withTimeout(promise, ms) {
+  const guarded = Promise.resolve(promise).catch(() => '');
+  return Promise.race([
+    guarded,
+    new Promise((resolve) => {
+      setTimeout(() => resolve(''), ms);
+    }),
+  ]);
+}
+
+// 为 FileBrowser 里的文件建一条公开下载直链，返回可被浏览器直接打开的 URL
+async function createShareLink(filePath) {
+  if (!filePath) return '';
+  const { base } = fbConfig();
+
+  const post = (token) =>
+    fetch(`${base}/api/share${encodePath(filePath)}`, {
+      method: 'POST',
+      headers: { 'X-Auth': token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expires: '', unit: 'hours' }),
+    });
+
+  let token = await fbAuth();
+  let res = await post(token);
+  if (res.status === 401 || res.status === 403) {
+    token = await fbAuth(true);
+    res = await post(token);
+  }
+  if (!res.ok) return '';
+
+  let hash = '';
+  try {
+    const data = await res.json();
+    hash = data.hash || (data.link && data.link.hash) || '';
+  } catch {
+    hash = '';
+  }
+  if (!hash) return '';
+  return `${base}/api/public/dl/${hash}?inline=true`;
+}
+
+// 分享链接建失败后冷却 5 分钟，避免 FileBrowser 掉线时每次打开文档都白等
+let shareLinkDownUntil = 0;
+
+// 老数据没有 file_url 时补建直链并回写数据库；任何失败都不影响文档本身能打开
+async function ensureShareLink(doc) {
+  if (!doc || !doc.file_path) return '';
+  if (Date.now() < shareLinkDownUntil) return '';
+
+  const link = await withTimeout(createShareLink(doc.file_path), 4000);
+  if (!link) {
+    shareLinkDownUntil = Date.now() + 5 * 60 * 1000;
+    return '';
+  }
+
+  try {
+    const sql = getSql();
+    await sql`UPDATE docs SET file_url = ${link} WHERE id = ${doc.id}`;
+  } catch {
+    // 回写失败不影响本次访问
+  }
+  return link;
+}
+
 async function uploadToFileBrowser(req) {
   await requireAdmin(req);
   const { base, dir } = fbConfig();
